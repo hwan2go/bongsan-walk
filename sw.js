@@ -1,4 +1,4 @@
-var C="bongsan-v1",F=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png"];
+var C="bongsan-v2",F=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png"];
 self.addEventListener("install",function(e){e.waitUntil(caches.open(C).then(function(c){return c.addAll(F)}));self.skipWaiting()});
 self.addEventListener("activate",function(e){e.waitUntil(caches.keys().then(function(k){return Promise.all(k.filter(function(n){return n!==C}).map(function(n){return caches.delete(n)}))}));self.clients.claim()});
 self.addEventListener("fetch",function(e){var u=new URL(e.request.url);if(u.origin!==location.origin)return;

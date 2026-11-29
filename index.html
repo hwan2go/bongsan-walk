@@ -18,9 +18,9 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans KR","
 main{max-width:480px;margin:0 auto;padding:20px 16px 40px}
 h1{font-size:26px;margin:0 0 4px}
 p.sub{margin:0 0 16px;color:var(--sub);font-size:16px}
-.stats{display:flex;gap:10px;margin-bottom:12px}
+.stats{display:flex;gap:8px;margin-bottom:12px}
 .stat{flex:1;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
-.stat b{display:block;font-size:26px}
+.stat b{display:block;font-size:24px}
 .stat span{font-size:14px;color:var(--sub)}
 #here{margin:8px 0 0;font-size:15px}
 canvas{width:100%;aspect-ratio:640/600;max-height:62vh;background:var(--card);border:1px solid var(--line);border-radius:10px;display:block}
@@ -54,6 +54,7 @@ h2{font-size:20px;margin:8px 0}
 <div class="stat"><b id="dist">0 m</b><span>거리</span></div>
 <div class="stat"><b id="time">0:00</b><span>시간</span></div>
 <div class="stat"><b id="pts">0</b><span>기록한 점</span></div>
+<div class="stat"><b id="alt">-</b><span id="altsrc">고도</span></div>
 </div>
 <canvas id="cv" width="640" height="600"></canvas>
 <p id="mapnote" class="sub"></p>
@@ -89,11 +90,12 @@ function sched(){if(rq)return;rq=requestAnimationFrame(function(){rq=0;paint()})
 function paint(){mode==="path"?paintPath(shown):mode==="follow"?paintFollow():paintHere()}
 function bg(cx,cy,z){
 ctx.fillStyle=css("--card");ctx.fillRect(0,0,cv.width,cv.height);
-var x0=cx-cv.width/2,y0=cy-cv.height/2,n=Math.pow(2,z);
-for(var ty=Math.floor(y0/TS);ty<=Math.floor((y0+cv.height)/TS);ty++){
+var zt=Math.min(z+1,19),sc=Math.pow(2,zt-z),ts=TS/sc,n=Math.pow(2,zt);
+var x0=(cx-cv.width/2)*sc,y0=(cy-cv.height/2)*sc,w0=cv.width*sc,h0=cv.height*sc;
+for(var ty=Math.floor(y0/TS);ty<=Math.floor((y0+h0)/TS);ty++){
 if(ty<0||ty>=n)continue;
-for(var tx=Math.floor(x0/TS);tx<=Math.floor((x0+cv.width)/TS);tx++){
-var im=tile(z,tx,ty);if(im.complete&&!im.bad&&im.naturalWidth)ctx.drawImage(im,tx*TS-x0,ty*TS-y0,TS,TS)}}
+for(var tx=Math.floor(x0/TS);tx<=Math.floor((x0+w0)/TS);tx++){
+var im=tile(zt,tx,ty);if(im.complete&&!im.bad&&im.naturalWidth)ctx.drawImage(im,(tx*TS-x0)/sc,(ty*TS-y0)/sc,ts,ts)}}
 ctx.font="14px sans-serif";ctx.textAlign="right";ctx.fillStyle="rgba(0,0,0,.65)";
 var t="© OpenStreetMap";var w=ctx.measureText(t).width+10;
 ctx.fillStyle="rgba(255,255,255,.75)";ctx.fillRect(cv.width-w,cv.height-22,w,22);
@@ -122,7 +124,7 @@ $("time").textContent=fmtT(Math.round((Date.now()-t0)/1000))}
 function onPos(e){
 if(e.coords.accuracy>50){$("msg").textContent="신호가 약해요. 잠시 기다려 주세요.";return}
 $("msg").textContent="기록하는 중이에요.";
-var q={lat:e.coords.latitude,lng:e.coords.longitude,t:Date.now()};
+var q={lat:e.coords.latitude,lng:e.coords.longitude,t:Date.now()};if(e.coords.altitude!=null&&e.coords.altitudeAccuracy!=null&&e.coords.altitudeAccuracy<=30)q.a=Math.round(e.coords.altitude);
 if(pts.length){var d=hav(pts[pts.length-1],q);if(d<3)return;dist+=d}
 pts.push(q);if(mode==="path"){shown=pts;paintPath(pts)}upd()}
 function onErr(e){$("msg").textContent=e.code===1?"위치 허용이 꺼져 있어요. 브라우저에서 위치를 허용해 주세요.":"위치를 가져오지 못했어요. 하늘이 트인 곳에서 다시 해보세요."}
@@ -220,8 +222,18 @@ dot(fr[0],"#2f6b3a",8);dot(fr[fr.length-1],"#111",8);
 if(cur){if(ftgt){ctx.setLineDash([10,8]);ctx.lineWidth=4;ctx.strokeStyle="#f59e0b";ctx.beginPath();ctx.moveTo(X(cur),Y(cur));ctx.lineTo(X(ftgt),Y(ftgt));ctx.stroke();ctx.setLineDash([])}
 dot(cur,"#d8452b",10)}
 mapNote()}
+
+var altT=0,altP=null;
+function showAlt(v,src){$("alt").textContent=Math.round(v)+" m";$("altsrc").textContent="고도 ("+src+")"}
+function updAlt(e){
+var c=e.coords;
+if(c.altitude!=null&&!isNaN(c.altitude)&&(c.altitudeAccuracy==null||c.altitudeAccuracy<=30)){showAlt(c.altitude,"GPS");return}
+var now=Date.now();
+if(now-altT<30000&&altP&&hav(altP,cur)<50)return;
+altT=now;altP={lat:cur.lat,lng:cur.lng};
+try{fetch("https://api.open-meteo.com/v1/elevation?latitude="+cur.lat.toFixed(5)+"&longitude="+cur.lng.toFixed(5)).then(function(r){return r.json()}).then(function(j){if(j&&j.elevation&&j.elevation.length)showAlt(j.elevation[0],"지형")}).catch(function(){})}catch(x){}}
 function onHere(e){
-cur={lat:e.coords.latitude,lng:e.coords.longitude};cur.h=e.coords.heading;if(mode==="follow")navStep();
+cur={lat:e.coords.latitude,lng:e.coords.longitude};cur.h=e.coords.heading;updAlt(e);if(mode==="follow")navStep();
 $("here").textContent="현재 위치: 위도 "+cur.lat.toFixed(5)+", 경도 "+cur.lng.toFixed(5)+" (오차 약 "+Math.round(e.coords.accuracy)+" m)";
 $("g-map").href="https://www.google.com/maps?q="+cur.lat+","+cur.lng;$("k-map").href="https://map.kakao.com/link/map/%EB%82%B4%EC%9C%84%EC%B9%98,"+cur.lat+","+cur.lng;if(mode==="here")drawHere()}
 function onHereErr(e){$("here").textContent=e.code===1?"위치 허용이 꺼져 있어요. 브라우저에서 위치를 허용해 주세요.":"현재 위치를 가져오지 못했어요. 하늘이 트인 곳에서 다시 해보세요."}
